@@ -1,7 +1,7 @@
+param([string]$BaseUrl = "http://localhost:4200", [string]$Password = "Admin@12345")
 # Comprehensive Seed script for CampusFlow via UI REST endpoints with session authentication and CSRF
 $ErrorActionPreference = "Stop"
 
-$baseUrl = "http://localhost:4200"
 $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 
 Write-Host "1. Authenticating as admin..."
@@ -13,7 +13,7 @@ $csrfCookie = $session.Cookies.GetCookies((New-Object System.Uri($baseUrl))) | W
 $csrfToken = $csrfCookie.Value
 $headers = @{ "X-XSRF-TOKEN" = $csrfToken }
 
-$loginBody = @{ username = "admin"; password = "Admin@12345" } | ConvertTo-Json
+$loginBody = @{ username = "admin"; password = $Password } | ConvertTo-Json
 $me = Invoke-RestMethod -Uri "$baseUrl/api/auth/login" -Method POST -Headers $headers -Body $loginBody -ContentType "application/json" -WebSession $session
 Write-Host "   Signed in as: $($me.name) ($($me.username)), Current Year: $($me.currentAcademicYear)"
 

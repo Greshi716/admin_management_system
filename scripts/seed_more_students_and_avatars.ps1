@@ -1,8 +1,8 @@
+param([string]$BaseUrl = "http://localhost:4200", [string]$Password = "Admin@12345")
 # Adds more students and generates custom non-copyright avatar portrait photos
 Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = "Stop"
 
-$baseUrl = "https://campusflow-ocm8.onrender.com"
 $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 
 Write-Host "1. Authenticating as admin on $baseUrl..."
@@ -10,7 +10,7 @@ try { Invoke-WebRequest -Uri "$baseUrl/api/auth/me" -Method GET -WebSession $ses
 $csrfToken = ($session.Cookies.GetCookies((New-Object System.Uri($baseUrl))) | Where-Object { $_.Name -eq "XSRF-TOKEN" }).Value
 $headers = @{ "X-XSRF-TOKEN" = $csrfToken }
 
-$loginBody = @{ username = "admin"; password = "Admin@12345" } | ConvertTo-Json
+$loginBody = @{ username = "admin"; password = $Password } | ConvertTo-Json
 $me = Invoke-RestMethod -Uri "$baseUrl/api/auth/login" -Method POST -Headers $headers -Body $loginBody -ContentType "application/json" -WebSession $session
 Write-Host "   Signed in as: $($me.name), Academic Year: $($me.currentAcademicYear)"
 

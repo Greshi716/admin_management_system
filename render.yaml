@@ -1,5 +1,6 @@
 # Render Blueprint for CampusFlow
-# Connects to your Neon PostgreSQL database (Singapore region) and runs the unified web app.
+# Connects to a Supabase PostgreSQL database (moved from Neon in Dec 2026) and runs the unified web app.
+# Use Supabase's SESSION pooler string (Connect > Session pooler, port 5432): the direct db.<ref>.supabase.co host is IPv6-only and Render cannot reach it.
 # Docs: https://render.com/docs/blueprint-spec
 
 version: "1"
@@ -14,7 +15,19 @@ services:
     healthCheckPath: /
     envVars:
       - key: DATABASE_URL
-        sync: false # Render will prompt you to paste your Neon DATABASE_URL during setup
+        sync: false # postgresql://postgres.<project-ref>:<password>@aws-<n>-<region>.pooler.supabase.com:5432/postgres
+      # Drop pooled connections before a serverless/free database closes them (avoids 500s after idle)
+      - key: SPRING_DATASOURCE_HIKARI_MAX_LIFETIME
+        value: "240000"
+      - key: SPRING_DATASOURCE_HIKARI_IDLE_TIMEOUT
+        value: "120000"
+      - key: SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE
+        value: "0"
+      # Supabase free tier allows a limited number of pooler clients; keep the app's pool small
+      - key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+        value: "5"
+      - key: SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT
+        value: "30000"
       - key: CAMPUSFLOW_DATA_DIR
         value: /app/data
       - key: JAVA_TOOL_OPTIONS
