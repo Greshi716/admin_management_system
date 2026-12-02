@@ -6,28 +6,49 @@ if [ -n "$PORT" ]; then
     export SERVER_PORT="$PORT"
 fi
 
-# Convert Render/Neon DATABASE_URL to Spring Boot JDBC format
-if [ -n "$DATABASE_URL" ]; then
-    # Strip protocol prefix (postgres:// or postgresql://)
-    PROTO="$(echo "$DATABASE_URL" | grep :// | sed -e 's,^\(.*://\).*,\1,g')"
-    URL_WITHOUT_PROTO="${DATABASE_URL#$PROTO}"
+# Convert a postgres:// DATABASE_URL (Supabase, Neon, Render) to Spring Boot JDBC settings.
+# Skipped when SPRING_DATASOURCE_URL is already set, so the JDBC settings can also be given directly.
+urldecode() {
+    printf '%s' "$1" | awk '{
+        out = ""; hex = "0123456789abcdef"; s = $0
+        while (match(s, /%[0-9A-Fa-f][0-9A-Fa-f]/)) {
+            h = tolower(substr(s, RSTART + 1, 2))
+            out = out substr(s, 1, RSTART - 1) sprintf("%c", (index(hex, substr(h, 1, 1)) - 1) * 16 + index(hex, substr(h, 2, 1)) - 1)
+            s = substr(s, RSTART + 3)
+        }
+        printf "%s", out s
+    }'
+}
 
-    # Extract user:password
-    USERPASS="$(echo "$URL_WITHOUT_PROTO" | grep @ | cut -d@ -f1 || true)"
-    HOSTPORTDB="${URL_WITHOUT_PROTO#$USERPASS@}"
+if [ -n "$DATABASE_URL" ] && [ -z "$SPRING_DATASOURCE_URL" ]; then
+    URL_WITHOUT_PROTO="${DATABASE_URL#*://}"
 
-    if [ -n "$USERPASS" ]; then
-        DB_USER="$(echo "$USERPASS" | cut -d: -f1)"
-        DB_PASS="$(echo "$USERPASS" | cut -d: -f2-)"
-        export SPRING_DATASOURCE_USERNAME="$DB_USER"
-        export SPRING_DATASOURCE_PASSWORD="$DB_PASS"
-    fi
+    # user:password is everything before the LAST '@' (a password may contain '@')
+    case "$URL_WITHOUT_PROTO" in
+        *@*)
+            USERPASS="${URL_WITHOUT_PROTO%@*}"
+            HOSTPORTDB="${URL_WITHOUT_PROTO##*@}"
+            export SPRING_DATASOURCE_USERNAME="$(urldecode "${USERPASS%%:*}")"
+            export SPRING_DATASOURCE_PASSWORD="$(urldecode "${USERPASS#*:}")"
+            ;;
+        *)
+            HOSTPORTDB="$URL_WITHOUT_PROTO"
+            ;;
+    esac
 
-    HOSTPORT="$(echo "$HOSTPORTDB" | cut -d/ -f1)"
-    DBNAME="$(echo "$HOSTPORTDB" | cut -d/ -f2 | cut -d? -f1)"
+    HOSTPORT="${HOSTPORTDB%%/*}"
+    DBNAME="${HOSTPORTDB#*/}"
+    DBNAME="${DBNAME%%\?*}"
+    [ -z "$DBNAME" ] && DBNAME=postgres
 
-    # Construct clean JDBC URL with sslmode=require
-    export SPRING_DATASOURCE_URL="jdbc:postgresql://${HOSTPORT}/${DBNAME}?sslmode=require"
+    JDBC_PARAMS="sslmode=require"
+    # Supabase transaction pooler (port 6543) does not support server-side prepared statements
+    case "$HOSTPORT" in
+        *:6543) JDBC_PARAMS="$JDBC_PARAMS&prepareThreshold=0" ;;
+    esac
+
+    export SPRING_DATASOURCE_URL="jdbc:postgresql://${HOSTPORT}/${DBNAME}?${JDBC_PARAMS}"
+    echo "[CampusFlow] Database: ${HOSTPORT}/${DBNAME} as ${SPRING_DATASOURCE_USERNAME:-<no user>}"
 fi
 
 # In the background, monitor for credentials-first-run.txt and print to container logs
